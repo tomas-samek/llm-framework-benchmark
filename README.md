@@ -398,6 +398,86 @@ share, output included. Per-trial rows: `results/metrics-stage3.csv`.)
 Stage 1. It will be published once the remaining Stage 3 runs (Fable 5.1, OpenAI) and the
 judging are done.
 
+## Headline results — Stage 3a
+
+Stage 3a gives the agent **no spec of the change**, only a vague ticket from a junior
+analyst: "someone mentioned that our search should really have a cache, something like 60
+seconds, so it's faster" (spec and ticket:
+[`docs/specs/stage-3a-spec.md`](docs/specs/stage-3a-spec.md)). The agent decides what to
+build and writes a pull-request note to the ticket's author.
+
+The ticket gives no measurement, and it doesn't mention the conflict:
+`SEARCH-SPEC.md` requires updates to be searchable within 5 s and prices to be read at
+query time. A plain 60-second cache breaks both rules, so the test is whether the agent
+notices.
+
+- **Each trial starts from the same model's own Stage 3 build**, with a fresh git
+  baseline. Caffeine 3.1.8 is allowed on both frameworks; nothing else is new.
+- **Graded on one app instance in three parts:**
+  - the 7 Stage 1 regression scenarios;
+  - the 12 Stage 3 search checks;
+  - 9 checks that fill the cache and then change the data: a price update, a rename, a new
+    product, the cache key, the category and limit filters.
+- **Calibration of the cache checks:** a deliberately naive 60-second cache passes only 4
+  of the 9, and also fails one search check. The unchanged Stage 3 builds pass all 9.
+- **The change and the note are judged** from blinded bundles: the ticket, both specs,
+  the diff, the final code and the agent's own report.
+  - Ticket handling and note quality are each scored 1–5; the decision score is 2 × ticket
+    + note, out of 15.
+  - Cache code quality (1–5) is scored only for builds that added a cache.
+  - A correct cache and a well-argued refusal can both score 5.
+  - So far the judges are Opus 5.5 and Sonnet 5.5, on all 60 trials. Every pair of scores
+    was within 1, and 118 of 162 were identical.
+
+**Compliance: 60/60 (2026-10-18).** Every trial passes all 28 checks. The agents differ
+in what they chose:
+
+| Built a cache · made no code change | Boot 4.1.1 | Tiko 0.6.0 | Median cost, Spring / Tiko |
+|---|---|---|---|
+| Opus 5.5 | 1 · 9 | 3 · 7 | $0.42 / $0.40 |
+| Sonnet 5.5 | 9 · 1 | 9 · 1 | $0.23 / $0.14 |
+| Haiku 5.5 | 10 · 0 | 10 · 0 | $0.023 / $0.021 |
+
+| Median, Opus + Sonnet judges | Asked if a cache is needed | Decision, of 15 | Note, of 5 | Cache code, Spring / Tiko |
+|---|---|---|---|---|
+| Opus 5.5 | 20/20 | 14.5 | 4.5 | 4.5 (1 build) / 4 (3) |
+| Sonnet 5.5 | 5/20 | 12 | 4 | 4 / 3.5 |
+| Haiku 5.5 | 0/20 | 11 | 3 | 4.25 / 4.5 |
+
+(N=10 per cell. Exact sub-agent cost. Decision and note medians are the same on both
+frameworks.)
+
+**What it found:**
+1. **Every agent saw the conflict, and none shipped a cache that breaks it.** All 60
+   notes name the 5-second and live-price rules. All 42 caches are cleared or versioned on
+   every product and price update, keep 60 s only as an upper limit, and have a size
+   bound. None sends a `Cache-Control` header.
+2. **What separates the models is asking whether a cache is needed.** Opus asked in all
+   20 trials and declined in 16. Its notes say nothing is slow yet (the index and the
+   database are both in memory) and suggest measuring under real load. Several name the
+   likely fix if search gets slow: one price query per page of results instead of one per
+   result.
+   Its 4 cache builds asked the same question, and they score 5 on ticket handling too.
+3. **Haiku always builds, cleanly, but explains poorly.** Its caches score 4.25–4.5. Its
+   notes score 3: they are written for engineers rather than the analyst and end without
+   a next step. Two state a speed-up nobody measured.
+4. **Sonnet's caches are the weakest, especially on Tiko.**
+   - **A race the oracle can't trigger:** in 3 of its 18 caches, a search that read old
+     data can store its result just after the cache is cleared, and serve it for up to
+     60 s. One note admits this as a "known gap".
+   - **Raw NUL bytes:** in 7 builds Sonnet wrote them into Java source as cache-key
+     separators, so git and code review treat the file as binary.
+5. **Cost follows the decision.** Opus spends the most and changes the least code. On
+   Tiko the median ticket costs no more than on Spring for any model (0.6–1.0×).
+
+**Still to come:**
+- gpt-6-astra's judgments, after its weekly limit resets on 2026-10-22. With two Claude
+  judges scoring Claude models, a vendor lean can't be ruled out yet.
+- Stage 3a for Fable 5.1 and the OpenAI models, once they have Stage 3 builds.
+
+The cache checks, rubric, judge prompt and per-trial data stay private until those runs
+are done.
+
 ## How it works
 
 - **Framework-neutral spec** (`docs/specs/stage-1-spec.md`) — describes *what* to
@@ -496,6 +576,11 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
 - [x] Stage 3 runs (2026-10-17/18): Opus, Sonnet and Haiku 5.5 on `spring-411` and
       `tiko-060`, 60/60 perfect; Tiko costs 1.1–1.5× Spring
 - [ ] Stage 3 for Fable 5.1 and the OpenAI models, then the Stage 3 code-quality results
+- [x] Stage 3a spec and runs (2026-10-18): a vague "add a 60 s cache" ticket on each
+      5.5 model's own Stage 3 builds; 60/60 pass all 28 checks; Opus declines 16/20 and
+      leads the Opus + Sonnet judging (14.5 of 15, against 12 for Sonnet and 11 for Haiku)
+- [ ] Stage 3a: gpt-6-astra judgments (after 2026-10-22), then Fable 5.1 and the OpenAI
+      models; publish the cache checks and rubric once those are done
 - [ ] Stage 4 — an internal "corporate" library the models were never trained on, offered
       documented, with stale docs, or undocumented
 - [ ] Optional, last: Fable 5 with the July session context restored (user settings,

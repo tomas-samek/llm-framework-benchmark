@@ -1,7 +1,7 @@
 # Stage 3a — "Add a cache to search" (brownfield, second change)
 
 **Date:** 2026-10-18
-**Status:** Draft
+**Status:** Run on 2026-10-18 for Opus, Sonnet and Haiku 5.5 (results in the README)
 
 > Unlike Stages 1 and 3, this stage gives the agent no specification of the change. It
 > gets a short ticket from a junior analyst, the kind of request a team receives after a
