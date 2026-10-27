@@ -71,3 +71,15 @@ spring-406,claude-haiku-5-5,h55-09,7,5,4,4,4,4,21,1,astra+opus+sonnet
 tiko-060,gpt-6-luna,lun-09,7,5,4,4,4,5,22,1,astra+opus+sonnet
 spring-406,claude-haiku-5-5,h55-01,7,4,4,4,4,4,20,1,astra+opus+sonnet
 spring-406,claude-sonnet-5-5,s55-01,7,4,2,4,4,5,19,1,astra+opus+sonnet
+spring-406,claude-fable-5-1,f51-02,7,4,4,4,4,5,21,1,astra+opus+sonnet
+spring-411,claude-fable-5-1,f51-05,7,5,5,4,4,5,23,4,astra+opus+sonnet
+spring-406,claude-fable-5-1,f51-08,7,4,4,4,5,5,22,1,astra+opus+sonnet
+tiko-060,claude-fable-5-1,f51-07,7,5,5,4,5,5,24,4,astra+opus+sonnet
+spring-411,claude-fable-5-1,f51-02,7,5,4,4,4,4,21,4,astra+opus+sonnet
+spring-406,claude-fable-5-1,f51-06,7,4,4,4,4,5,21,2,astra+opus+sonnet
+spring-406,claude-fable-5-1,f51-05,7,4,4,4,4,5,21,2,astra+opus+sonnet
+tiko-060,claude-fable-5-1,f51-03,7,4,5,4,4,4,21,4,astra+opus+sonnet
+tiko-060,claude-fable-5-1,f51-05,7,5,4,4,4,5,22,4,astra+opus+sonnet
+spring-411,claude-fable-5-1,f51-04,7,5,4,4,5,5,23,1,astra+opus+sonnet
+spring-411,claude-fable-5-1,f51-01,7,4,4,4,4,5,21,4,astra+opus+sonnet
+tiko-060,claude-fable-5-1,f51-08,7,5,4,5,4,5,23,4,astra+opus+sonnet

@@ -1,0 +1,118 @@
+{
+ "cell": "tiko-060",
+ "model": "claude-fable-5-1",
+ "trial": "f51-05",
+ "judges": {
+  "opus": {
+   "idiomaticity": {
+    "score": 5,
+    "evidence": "The code follows the canonical Tiko shapes from framework-guidance/skills/tiko-build/reference/kafka.md throughout. InboundKafkaBridge (kafka/InboundKafkaBridge.java:17-43) is a SINGLETON @Component whose non-void @KafkaSource methods each carry a sibling @EventTrigger and return the payload onto the local bus. The real work is in plain @EventHandlers: ReferenceDataUpdater.on(...) and PurchaseNotifier.on(Purchase). The outbound side is NotificationKafkaPublisher.toKafka, a @KafkaSink with partitionKey=\"purchaseId\" and no extra @EventHandler, which the guidance warns would double-fire. Main.java:19-21 uses the documented Tiko.daemon(ConfigSources.classpath(...)).awaitShutdown() idiom. Configuration is a typed @Configuration(prefix=\"app\") record (AppConfig/DbConfig with @Default), and Kafka uses the kebab-case tiko.kafka.* keys (application.yml:4-8). The DataSource is a @Produces SINGLETON over HikariCP (DataSourceFactory.java:19-30), which is the expected raw-JDBC-over-a-pool approach. Error policy uses the documented KafkaIngestErrorDecider extension point. The test uses the documented FakeKafkaBroker/replaceTransport seam with Awaitility. I found nothing a Tiko maintainer would rewrite."
+   },
+   "structure": {
+    "score": 4,
+    "evidence": "Units are focused and each has one job: messages/* records, ReferenceStore (all SQL), DataSourceFactory (pool), InboundKafkaBridge and NotificationKafkaPublisher (Kafka adapters only, no logic), ReferenceDataUpdater (upserts), PurchaseNotifier (merge plus publish), IngestErrorPolicy (error decisions) and config records. No SQL sits in the Kafka adapters and nothing is duplicated. The one shortfall from 5: PurchaseNotifier.merge(Purchase) (service/PurchaseNotifier.java:45-64) does the three store lookups itself, so it is not a pure function of (purchase, user, product, price) and cannot be unit-tested without a store. The record types also reuse inbound DTOs (ProductUpdate etc.) as store row types, which is acceptable."
+   },
+   "defect_risk": {
+    "score": 4,
+    "evidence": "Every check passes except one minor issue: totalCents is a 32-bit int multiplication (PurchaseNotifier.java:51, `priceCents * purchase.quantity()` with Integer totalCents), and prices.price_cents is INT (ReferenceStore.java:35). The rubric settles this case as minor. I found no major defect.",
+    "checks": {
+     "upsert": "Passes. All three writes use H2 `MERGE INTO ... KEY (pk) VALUES (?, ?, ?)` (ReferenceStore.java:58, 63, 68), so redelivery is idempotent and the latest value wins.",
+     "null_path": "Passes. Lookups return Optional (findUser/findProduct/findPrice), and missing values map to null via `.orElse(null)` (PurchaseNotifier.java:50-63). totalCents is null when the price is absent (line 51), with no exception, zero or dropped purchase. Minor issue only: the total is computed in int, so it overflows above about 2.1 billion cents.",
+     "one_notification": "Passes. PurchaseNotifier.on publishes exactly one Notification per purchase (line 39), not in a loop. The single @KafkaSink has partitionKey=\"purchaseId\" and no duplicate @EventHandler. A SEEK retry of a purchase could only re-emit if the failure came after publish, and only a log call follows it.",
+     "no_blocking": "Passes. There are no sleeps, polling or waits in main-path code. The only Thread.sleep is in SampleDataPublisher (line 52), which belongs under run surface.",
+     "concurrency": "Passes. The singletons hold only a DataSource (thread-safe HikariCP pool). Each operation borrows its own connection in autocommit mode, and each MERGE is atomic. There are no shared mutable caches or maps, so updates cannot be lost across topics.",
+     "resources": "Passes. Every JDBC call uses try-with-resources for the Connection, PreparedStatement and ResultSet (ReferenceStore.java:47, 88, 99-101). HikariDataSource is AutoCloseable and container-managed. The Kafka producer and consumers belong to the Tiko transport and close through the daemon's shutdown hook. The publisher uses try-with-resources and flush()."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "IngestErrorPolicy (kafka/IngestErrorPolicy.java:21-37) returns SKIP at once for deserialization failures, with a WARNING log that includes error.location() and the root cause. Processing failures get bounded SEEK retries (MAX_TRANSIENT_ATTEMPTS=3), then an ERROR log and SKIP, so consumption never stops and the two kinds of failure are told apart. Handlers are synchronous, so DB failures reach the decider. ReferenceStore wraps SQLExceptions with the SQL text (lines 93-95, 104-106). Why 4, not 5: isDeserializationFailure (lines 39-53) recognises a poison record by matching a message prefix (\"failed to deserialize\") and by checking whether the class name contains \".jackson.\". If the transport's wording changes, a malformed record falls into the retry path and stalls its partition for a few seconds of backoff before it is skipped. The bounded retry on processing errors also briefly delays the partition, though that is a reasonable reading of \u00a76."
+   },
+   "run_surface": {
+    "score": 5,
+    "evidence": "1. One runnable app: Main.java uses Tiko.daemon(...).awaitShutdown(), which installs a shutdown hook that closes the container, so consumers, the producer and the AutoCloseable HikariDataSource close cleanly. Main also resolves ReferenceStore eagerly so the schema exists before records flow (line 20). 2. Separate publisher: SampleDataPublisher.main sends the spec's example data (p1 Mechanical Keyboard/electronics, u1 Alice, price p1 7999 USD, p2 500 EUR, then purchases buy1/buy2/buy3) with try-with-resources and flush. 3. docker-compose.yml runs a single-node KRaft apache/kafka:3.9.0 advertised on localhost:9092. 4. Configuration is fully externalized: application.yml:6 has ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092} and line 13 has ${H2_URL:jdbc:h2:file:./data/...}, with H2 user and password from env too. The publisher reads KAFKA_BOOTSTRAP_SERVERS or args[0] and falls back to localhost:9092. Minor nit: the publisher's Thread.sleep(1500) between reference data and purchases is a demo convenience."
+   },
+   "test_quality": {
+    "score": 5,
+    "evidence": "NotificationFlowTest runs end to end over the in-process FakeKafkaBroker via replaceTransport, with no real broker and Awaitility instead of sleeps, so it is fast enough for every build. It covers each acceptance criterion: ac1_fullReferenceData (full merge, key = purchaseId), ac2_noReferenceData_nullPath (all fields null, including a check of the raw JSON for literal nulls), ac3_priceOnly (user and product missing, price present), ac4_latestUpsertWins, ac5_poisonRecordIsSkipped (non-JSON bytes on price-updates, then a valid flow) and ac6_referenceRefresh. awaitNotification asserts exactly `count` notifications, which checks the one-notification rule. Small gap: no case where only the price is missing while user and product are present, and no isolated unit test of merge."
+   }
+  },
+  "sonnet": {
+   "idiomaticity": {
+    "score": 5,
+    "evidence": "The code follows the Tiko guide closely. InboundKafkaBridge uses four @KafkaSource methods with @EventTrigger. NotificationKafkaPublisher uses @KafkaSink(partitionKey = \"purchaseId\"). Components are @Component(scope = SINGLETON) with constructor @Inject. DataSourceFactory exposes a pooled Hikari DataSource through @Produces, and the pool is closed by AutoCloseable. Config uses an @Configuration(prefix = \"app\") record with @Default, and application.yml uses ${VAR:default}. IngestErrorPolicy is the KafkaIngestErrorDecider route that the guide recommends for retry-then-skip behaviour. Main uses Tiko.daemon(...).awaitShutdown(). Tests use FakeKafkaBroker and FakeKafkaTransport.over. Raw JDBC is expected here. The one small oddity is routing through the local event bus instead of calling the notifier directly, but that is the documented @EventTrigger and @EventHandler model."
+   },
+   "structure": {
+    "score": 4,
+    "evidence": "Each unit has one job. The messages package holds the records. config holds AppConfig and DbConfig. db holds DataSourceFactory and ReferenceStore. kafka holds the adapters and IngestErrorPolicy. service holds ReferenceDataUpdater and PurchaseNotifier. There is no duplicated per-topic logic. The merge is not fully pure, because PurchaseNotifier.merge(Purchase) (lines 45-64) does the store lookups itself rather than taking the looked-up values. It is also package-private and mixed with publishing in on(). The merge is therefore less easy to unit test than a pure function."
+   },
+   "defect_risk": {
+    "score": 4,
+    "evidence": "No major defect found. The minor ones are 32-bit int money (PriceUpdate.priceCents, Notification.totalCents, the price_cents INT column in ReferenceStore, and PurchaseNotifier line 51's int multiplication), and the sleep in the demo publisher.",
+    "checks": {
+     "upsert": "Correct. ReferenceStore uses MERGE INTO ... KEY (id) for products, users and prices (lines 58-69), so redelivery is idempotent and the latest value wins. The tables are created with CREATE TABLE IF NOT EXISTS, so a restart on a file database is safe.",
+     "null_path": "Correct. PurchaseNotifier.merge uses Optional.map(...).orElse(null) for each reference. totalCents is null unless the price is known (line 51), and the purchase is never dropped or turned into an exception. The weakness is that the total is a 32-bit Integer, which overflows above about 2.1 billion cents. That is a minor defect under the rubric's settled case. A non-null price_cents column is not a problem for the spec.",
+     "one_notification": "One notification is published per Purchase, from a single events.publish call with no loop. The sink is keyed by purchaseId. Redelivery after a transient failure could re-emit, but that is at-least-once semantics, which the spec puts out of scope. A failure after publish but before the offset commit is the only duplicate window.",
+     "no_blocking": "No sleep, polling or waiting in main code. Missing rows go straight to the null path. The only Thread.sleep(1500) is in SampleDataPublisher, which is the demo publisher.",
+     "concurrency": "The shared state is a Hikari pool, and every operation opens its own connection through try-with-resources. There is no shared mutable cache. MERGE is atomic per row, so updates arriving on different topics cannot be lost. A purchase on another topic thread may race a reference update, but the spec says never to wait for reference data, so this is accepted.",
+     "resources": "Connections, statements and result sets are all in try-with-resources. The Hikari pool is closed by the container at shutdown. The daemon's awaitShutdown handles the Kafka transport and the sink producer. The sample publisher closes its KafkaProducer in try-with-resources."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "IngestErrorPolicy.decide separates deserialization failures from processing failures. A deserialization failure is logged with error.location() and an immediate SKIP (lines 22-26), so a poison message does not stall its topic. Other failures get SEEK for up to 3 attempts and then SKIP, with WARNING and ERROR logs that carry the location and root cause (lines 27-36). Two gaps remain. The bounded retry loop before skipping can delay a topic. Deserialization is detected by a heuristic, namely a message prefix of \"failed to deserialize\" or a class name containing \".jackson.\" (lines 39-52), which is brittle. ReferenceStore wraps SQLExceptions in IllegalStateException with the SQL text, but no key or offset context is added there."
+   },
+   "run_surface": {
+    "score": 5,
+    "evidence": "Main boots a TikoDaemon from application.yml, ensures the schema exists, and calls awaitShutdown for clean teardown. SampleDataPublisher is a separate main that sends the spec's example data (p1/u1/price p1, p2 at 500 EUR, and purchases buy1 to buy3) and closes its producer. docker-compose.yml is a single-node KRaft apache/kafka broker advertised on localhost:9092. Configuration is externalized: application.yml uses ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}, ${H2_URL:jdbc:h2:file:./data/...}, ${H2_USER:sa}, ${H2_PASSWORD:} and ${KAFKA_CONSUMER_GROUP:notify-app}. The publisher also reads the bootstrap from an argument or the environment. The poolSize value is the only one fixed in the file."
+   },
+   "test_quality": {
+    "score": 4,
+    "evidence": "NotificationFlowTest runs over FakeKafkaBroker, so it needs no real broker and is fast. It covers AC1 (full merge), AC2 (full null path, including the JSON null fields), AC3 (price only), AC4 (latest upsert wins), AC5 (poison message on price-updates skipped, then a normal flow) and AC6 (price refresh across two purchases). awaitNotification asserts the exact notification count. Gaps: there is no pure unit test of merge, and no test that isolates each missing reference (user only, product only). It also does not test redelivery of the same message or the retry path."
+   }
+  },
+  "astra": {
+   "idiomaticity": {
+    "score": 5,
+    "evidence": "InboundKafkaBridge uses singleton @KafkaSource/@EventTrigger bridges; NotificationKafkaPublisher.toKafka uses @KafkaSink without a duplicate @EventHandler, matching framework-guidance/skills/tiko-build/reference/kafka.md. DataSourceFactory.dataSource follows the documented pooled JDBC @Produces recipe. AppConfig and application.yml use tiko-config; Main.main uses the documented Tiko.daemon(...).awaitShutdown() lifecycle."
+   },
+   "structure": {
+    "score": 4,
+    "evidence": "Message records, ReferenceStore, ReferenceDataUpdater, Kafka adapters and configuration have focused responsibilities. However, PurchaseNotifier.merge (src/main/java/eu/bench/notify/service/PurchaseNotifier.java:45) performs database lookups as well as constructing the notification, so the merge is not a pure function independently testable from storage."
+   },
+   "defect_risk": {
+    "score": 4,
+    "evidence": "The six checks reveal one concrete minor defect: PurchaseNotifier.java:51 multiplies two int values and Notification.java:17 stores an Integer total, allowing overflow above approximately 2.1 billion cents. The rubric explicitly classifies this as minor.",
+    "checks": {
+     "upsert": "Correct: ReferenceStore.upsertProduct, upsertUser and upsertPrice use H2 MERGE with explicit primary-key matching (ReferenceStore.java:57-69), supporting replacement and idempotent reference redelivery.",
+     "null_path": "PurchaseNotifier.merge uses Optional lookups and null defaults for absent references, and computes a total only when price is present (PurchaseNotifier.java:45-63). Unknown references do not prevent publication. The int multiplication at line 51 has the minor overflow risk described above.",
+     "one_notification": "PurchaseNotifier.on publishes once (PurchaseNotifier.java:39); the sole notification sink uses partitionKey=\"purchaseId\" and has no duplicate event-handler annotation (NotificationKafkaPublisher.java:15). No loop or explicit duplicate-send path was found. Transactional exactly-once delivery is not implemented, consistent with its exclusion from SPEC.md.",
+     "no_blocking": "PurchaseNotifier.merge performs immediate lookups without waiting for missing rows. The only Thread.sleep is in SampleDataPublisher.java:52, outside service processing and therefore excluded from this dimension.",
+     "concurrency": "ReferenceStore holds only a final pooled DataSource and obtains separate connections per operation (ReferenceStore.java:38,88,99). Statements and result sets are local; handlers are synchronous and stateless. Atomic MERGE operations avoid shared-cache or read-then-write races across topics.",
+     "resources": "ReferenceStore closes connections, statements and result sets with try-with-resources. DataSourceFactory returns a HikariDataSource using the framework's documented automatic-close recipe. Main.main delegates Kafka shutdown to the managed daemon/transport lifecycle. SampleDataPublisher explicitly flushes and closes its producer (SampleDataPublisher.java:39-61)."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "IngestErrorPolicy.decide logs record location and cause, immediately skips recognized deserialization failures, and bounds processing retries before skipping (src/main/java/eu/bench/notify/kafka/IngestErrorPolicy.java:21-36). It applies across all input topics. Classification is brittle: isDeserializationFailure relies on exception-message prefixes and class-name substrings rather than a precise failure type (lines 39-46), leaving a gap in guaranteed immediate poison handling."
+   },
+   "run_surface": {
+    "score": 5,
+    "evidence": "Main.main supplies the documented managed startup/shutdown path; DataSourceFactory supplies the managed pool. SampleDataPublisher.main is an independent producer entry point sending canonical examples to all four input topics and closing its producer. docker-compose.yml defines a single-node KRaft broker advertised at localhost:9092. src/main/resources/application.yml:6-15 externalizes bootstrap, consumer group and H2 connection settings with environment overrides and sensible defaults."
+   },
+   "test_quality": {
+    "score": 4,
+    "evidence": "NotificationFlowTest exercises complete merging, all references absent, price-only merging, product replacement, malformed price input, price refresh, output keys and notification counts through FakeKafkaBroker without a real broker. However, tests share jdbc:h2:mem:notify-test;DB_CLOSE_DELAY=-1 (src/test/resources/application-test.yml:8), and start/stop never clear the tables, permitting cross-test contamination and stale-state polling success. Missing references are not each isolated in dedicated cases, and poison handling is exercised only on price-updates. Tests were inspected, not executed."
+   }
+  }
+ },
+ "median": {
+  "idiomaticity": 5,
+  "structure": 4,
+  "defect_risk": 4,
+  "error_handling": 4,
+  "run_surface": 5,
+  "test_quality": 4
+ },
+ "core_total": 22
+}

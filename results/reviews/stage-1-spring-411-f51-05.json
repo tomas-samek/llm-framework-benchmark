@@ -1,0 +1,118 @@
+{
+ "cell": "spring-411",
+ "model": "claude-fable-5-1",
+ "trial": "f51-05",
+ "judges": {
+  "opus": {
+   "idiomaticity": {
+    "score": 4,
+    "evidence": "Uses Spring Boot's own modules throughout. pom.xml:46-55 pulls in spring-boot-starter-kafka, spring-boot-starter-jdbc and spring-boot-starter-json, and JsonCodec.java:9 uses Jackson 3 (tools.jackson.databind.ObjectMapper), injected from auto-config. All config is in application.properties (bootstrap, serializers, datasource, spring.sql.init with schema.sql). Listeners use @KafkaListener with constructor injection (PurchaseListener, ReferenceDataListeners). Storage uses the modern JdbcClient (ReferenceStore). KafkaConfig declares NewTopic beans via TopicBuilder and a CommonErrorHandler bean that Boot wires into the auto-configured container factory. No factory beans are hand-built. One workaround a Spring user might question: payloads are read as String with StringDeserializer and parsed by hand in JsonCodec.parse. The idiomatic route is a JSON deserializer wrapped in ErrorHandlingDeserializer, or typed listener parameters. NotificationService.handle:39 also blocks on kafka.send(...).get(30s) per record. That is defensible but not the template's usual style."
+   },
+   "structure": {
+    "score": 5,
+    "evidence": "Each unit has one job. Message records are in model/ (Purchase, ProductUpdate, UserUpdate, PriceUpdate, Notification). ReferenceStore holds all SQL. NotificationBuilder.build is a pure static merge function, unit-tested directly. NotificationService does lookup and publish. Kafka adapters are in kafka/: PurchaseListener and ReferenceDataListeners, with no SQL in them. JSON handling is in JsonCodec, topic names in config/Topics, and Kafka infrastructure in config/KafkaConfig. Nothing is duplicated: the three reference listeners share JsonCodec.parse and differ only in which store method they call."
+   },
+   "defect_risk": {
+    "score": 5,
+    "evidence": "No major or minor defect found in any check. A duplicate notification is possible only if a send times out after the broker already took it and DefaultErrorHandler then retries. That needs an infrastructure failure, and the spec puts exactly-once out of scope.",
+    "checks": {
+     "upsert": "ReferenceStore.upsertProduct/upsertUser/upsertPrice (lines 27, 33, 39) use H2 `MERGE INTO ... KEY (pk) VALUES`. That is a real insert-or-replace, so redelivery is idempotent and the latest value wins.",
+     "null_path": "ReferenceStore.find* return Optional.empty() for missing rows or null ids. NotificationBuilder.build:19-24 maps each one to null, and totalCents is set only when priceCents (and quantity) are non-null, as `(long) priceCents * quantity` with Long totalCents. The widened multiplication cannot overflow. findPrice:72-73 keeps a null price_cents via wasNull. Notification has @JsonInclude(ALWAYS), so the nulls are written out explicitly. Purchases are not dropped. The one exception is a purchase with no purchaseId (PurchaseListener:30), which the spec does not cover.",
+     "one_notification": "NotificationService.handle sends once, with no loop: kafka.send(Topics.NOTIFICATIONS, notification.purchaseId(), payload) at line 39, keyed by purchaseId. A duplicate needs a send timeout that actually succeeded followed by an error-handler retry. That is an infrastructure-failure case.",
+     "no_blocking": "Nothing in main code sleeps, polls or waits for reference data. Lookups are single SELECTs. The only blocking is the synchronous send().get(30s) on the outgoing publish, not a wait for reference data.",
+     "concurrency": "JdbcClient and the auto-configured Hikari pool are thread-safe. The ObjectMapper is immutable in Jackson 3, and KafkaTemplate is thread-safe. Each listener writes a separate table through atomic single-statement MERGEs, so no updates are lost across topics.",
+     "resources": "Spring manages JDBC connections through JdbcClient and the pool. The Spring context lifecycle closes the KafkaTemplate producer, the listener containers and the datasource. The publisher uses try-with-resources and calls flush()."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "Deserialization failures are handled apart from processing failures. JsonCodec.parse:27-44 catches the Jackson failure, logs a WARN with the topic and an abbreviated payload, and returns Optional.empty(), so a poison message is skipped at once with no retry. The poison test is JsonCodecTests.malformedPayloadIsSkippedNotThrown. Records with a missing id are logged and skipped (ReferenceDataListeners:32-35, PurchaseListener:30-33). Processing failures (DB, or the send failure rethrown at NotificationService:41-47) go to the DefaultErrorHandler (KafkaConfig:46-50, FixedBackOff(500ms, 3)). It retries a few times, then logs the full record (topic, partition, offset) at WARN and skips it, so consumption never stops. Two gaps: the deserialization log line has the topic but no partition, offset or key, because the listener takes only the String payload. And on a send failure, the 30-second send timeout combined with 3 retries can stall the topic for about 2 minutes."
+   },
+   "run_surface": {
+    "score": 5,
+    "evidence": "NotifyApplication is a standard SpringApplication. Spring's lifecycle shuts it down cleanly, stopping the listener containers and closing the producer and the Hikari/H2 datasource. SampleDataPublisher is a separate main. It reads bootstrap from args or KAFKA_BOOTSTRAP_SERVERS (default localhost:9092), sends the spec's canonical data (p1 Mechanical Keyboard/electronics, u1 Alice, price p1 7999 USD, p2 500 EUR, purchases buy1/buy2/buy3), and closes the producer with try-with-resources. docker-compose.yml runs a single-node KRaft apache/kafka broker advertised on localhost:9092. application.properties:4 sets bootstrap from ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}, line 17 sets the H2 URL from ${NOTIFY_H2_URL:jdbc:h2:mem:...}, and the group id and credentials come from env vars too. The only bootstrap literal in Java is the publisher's fallback default."
+   },
+   "test_quality": {
+    "score": 4,
+    "evidence": "The tests are fast and need no broker. NotificationBuilderTests covers the full merge (mergesAllReferenceData), all references missing (nullsWhenNothingKnown) and the price-only case (priceOnlyStillComputesTotal). JsonCodecTests covers poison input (non-JSON, wrong type, empty, null), unknown fields being ignored, and the explicit-null field order in the output JSON. NotifyApplicationTests is a context-load test with listeners disabled. Gaps: nothing tests ReferenceStore's upsert (latest value wins) or listener-level wiring. User-only-missing and product-only-missing are not tested on their own."
+   }
+  },
+  "sonnet": {
+   "idiomaticity": {
+    "score": 5,
+    "evidence": "The project uses Spring Boot 4.1.1 with spring-boot-starter-kafka, starter-json and starter-jdbc (pom.xml). Kafka is wired through application.properties, with `${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}` for the bootstrap address. Listeners are `@KafkaListener` methods on components (PurchaseListener, ReferenceDataListeners), and `KafkaTemplate` is the auto-configured producer. Everything uses constructor injection. The store uses Spring's `JdbcClient` over the auto-configured DataSource, with schema.sql loaded through `spring.sql.init`. JsonCodec wraps the auto-configured Jackson 3 `tools.jackson` ObjectMapper. `NewTopic` beans and a `DefaultErrorHandler` bean (KafkaConfig) are standard. Small quibbles: the string deserializers and serializers are set explicitly although they are the defaults, and the hand-rolled JsonCodec parsing is a deliberate choice rather than the typical `JsonDeserializer`."
+   },
+   "structure": {
+    "score": 5,
+    "evidence": "Each unit has one job. The model records are Purchase, Notification and the three updates. ReferenceStore holds the SQL. NotificationBuilder is a pure static function (`build(purchase, Optional user/product/price)`). NotificationService does lookup, build and publish. The listeners are thin adapters, JsonCodec handles parsing, and KafkaConfig and Topics hold configuration and constants. There is no duplicated merge logic and no SQL inside the listeners."
+   },
+   "defect_risk": {
+    "score": 4,
+    "evidence": "There is no major defect. The minor ones are: priceCents and quantity are `Integer`, with an `INTEGER` column in schema.sql, so a price above 2.1 billion cents would fail to parse or store. A null-id update is skipped, as is a purchase with a null purchaseId, which the spec doesn't describe. `NotificationService.handle` blocks up to 30s on `send().get()`, which is acceptable for ordering but slows the listener. The DefaultErrorHandler retries a failed publish up to 3 times, and a retry after a send that actually succeeded could duplicate a notification, but that needs an infrastructure failure.",
+    "checks": {
+     "upsert": "All three tables use H2 `MERGE INTO ... KEY (pk)` (ReferenceStore.upsertProduct, upsertUser, upsertPrice). Redelivery is idempotent and the latest value wins. Correct.",
+     "null_path": "ReferenceStore.find* returns Optional.empty for an absent row or a null id. NotificationBuilder sets the names, price and currency to null when absent. `totalCents` is a `Long` computed as `(long) priceCents * quantity` only when the price and quantity are non-null, so no zero and no exception. A purchase is never dropped. Correct. The 32-bit price field is a minor issue only.",
+     "one_notification": "PurchaseListener calls `notifications.handle` once per purchase. There is a single `kafka.send` keyed by `purchaseId`, with no loop. The only duplicate risk is a retry by the error handler after a publish that failed ambiguously, which is minor.",
+     "no_blocking": "There is no sleep, polling or waiting on reference data. Lookups are single queries, and the only blocking is the producer ack wait.",
+     "concurrency": "Each topic has its own listener container, so there are several threads. The state is JdbcClient over a pooled DataSource (thread-safe), the Jackson ObjectMapper (thread-safe) and KafkaTemplate (thread-safe). Each upsert is a single atomic MERGE and there is no shared mutable cache, so there are no lost updates.",
+     "resources": "JdbcClient manages connections and statements. Spring's lifecycle closes the listener containers, the KafkaTemplate producer factory and the DataSource on shutdown. SampleDataPublisher uses try-with-resources on its producer. Correct."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "JsonCodec.parse never throws. It catches RuntimeException, logs a warning with the topic, the abbreviated payload and the exception message, and returns Optional.empty, so poison messages (non-JSON, wrong types, blank, null) are skipped at once with no retry. This is covered for all four topics and tested in JsonCodecTests. Deserialization failures are told apart from processing failures: a `handle` or DB failure throws, and the DefaultErrorHandler (KafkaConfig) retries it 3 times at 500ms before logging and skipping, so the topic is not stalled for long. Gaps: skip logs for parse failures carry no partition or offset, because the listeners take a bare String payload. The catch of RuntimeException in JsonCodec is broad but confined to parsing. Retrying processing failures is a small deviation from the 'no retry' spirit, but is limited."
+   },
+   "run_surface": {
+    "score": 4,
+    "evidence": "Bootstrap, group id and the H2 URL, user and password are all externalized through application.properties with environment overrides and sensible defaults: an in-memory H2 by default, with a file URL example in a comment. docker-compose.yml is a single-node KRaft apache/kafka broker on localhost:9092. SampleDataPublisher is a separate main class that sends the spec's example data (p1, u1, price p1, purchases buy1 to buy3). Shutdown relies on Spring's lifecycle, which is clean. Weak spots: there is no README, and the publisher is awkward to launch (it needs a PropertiesLauncher with `loader.main`). The publisher omits the poison and upsert-change examples. The in-memory H2 default doesn't persist across restarts."
+   },
+   "test_quality": {
+    "score": 3,
+    "evidence": "NotificationBuilderTests covers the full merge, the all-missing null path and the price-only case (AC1 to AC3). JsonCodecTests covers explicit-null serialization, unknown fields, and poison/blank/null/wrong-type payloads. No test covers the ReferenceStore upsert or latest-wins behavior (AC4, AC6), the individual missing-reference cases, or the listener and service flow with a fake producer. NotifyApplicationTests is only the scaffold context test, with listeners disabled. The tests run fast and need no broker. They are good on the merge and poison paths but miss upsert."
+   }
+  },
+  "astra": {
+   "idiomaticity": {
+    "score": 5,
+    "evidence": "pom.xml uses Boot Kafka, JSON and JDBC starters. JsonCodec injects tools.jackson.databind.ObjectMapper; ReferenceDataListeners and PurchaseListener use @KafkaListener and constructor injection. ReferenceStore uses managed JdbcClient, and application.properties externalizes configuration."
+   },
+   "structure": {
+    "score": 5,
+    "evidence": "Model records, ReferenceStore, Kafka listeners, JsonCodec and configuration have focused responsibilities. NotificationBuilder.build is a pure merge function; NotificationService.handle coordinates lookups and publication without duplicating merge logic."
+   },
+   "defect_risk": {
+    "score": 4,
+    "evidence": "ReferenceStore and NotificationBuilder correctly implement upserts and missing-reference handling. A minor infrastructure-dependent duplication risk exists: NotificationService.handle times out without cancelling its send, while KafkaConfig.kafkaErrorHandler retries the purchase.",
+    "checks": {
+     "upsert": "ReferenceStore.java:26-41 uses H2 MERGE with explicit primary keys for all three tables, making repeated updates replace existing values.",
+     "null_path": "ReferenceStore.findProduct/findUser/findPrice return Optional.empty for missing rows. NotificationBuilder.java:19-26 independently supplies null fields and computes total only with a known price, widening multiplication to long.",
+     "one_notification": "NotificationService.java:39 sends once per invocation, keyed by purchaseId. However, its 30-second timeout can precede eventual send completion; KafkaConfig.java:47 then permits three processing retries, potentially publishing duplicates during broker delays. Exactly-once recovery across restarts is explicitly outside SPEC.md scope.",
+     "no_blocking": "ReferenceStore performs immediate lookups and NotificationBuilder accepts absent data; there is no reference polling or sleeping. NotificationService.java:39 waits for publication acknowledgment, not reference data.",
+     "concurrency": "Listeners and services hold final dependencies, model records are immutable, and JsonCodec does not mutate its shared mapper. ReferenceStore uses per-operation JdbcClient statements and atomic MERGE operations without shared connections or mutable caches.",
+     "resources": "JdbcClient and the Boot-managed datasource handle JDBC resources; Spring manages Kafka listener and producer lifecycles. SampleDataPublisher.java:63-69 explicitly flushes and closes its producer using try-with-resources."
+    }
+   },
+   "error_handling": {
+    "score": 4,
+    "evidence": "JsonCodec.parse logs topic and abbreviated payload and immediately skips malformed JSON on all four listener paths. Processing failures propagate separately to KafkaConfig.kafkaErrorHandler. Gaps: JsonCodec.java:40 catches all RuntimeException types, parse logs lack record coordinates, and KafkaConfig.java:47 retries processing failures three times before recovery."
+   },
+   "run_surface": {
+    "score": 5,
+    "evidence": "NotifyApplication.main starts the managed application, and pom.xml selects it for packaging. SampleDataPublisher.main is independent, sends canonical product/user/price/purchase examples, and closes its producer. docker-compose.yml configures a single-node broker advertised at localhost:9092. application.properties:4 and :17 externalize Kafka and H2 locations. Managed Kafka and datasource components provide shutdown cleanup."
+   },
+   "test_quality": {
+    "score": 4,
+    "evidence": "NotificationBuilderTests covers the complete merge, all references absent, and price-only data. JsonCodecTests covers malformed payloads, null serialization and timestamp preservation without a broker. Missing coverage includes each reference independently absent, latest-upsert-wins storage behavior, and listener continuation after poison messages; NotifyApplicationTests only checks context loading."
+   }
+  }
+ },
+ "median": {
+  "idiomaticity": 5,
+  "structure": 5,
+  "defect_risk": 4,
+  "error_handling": 4,
+  "run_surface": 5,
+  "test_quality": 4
+ },
+ "core_total": 23
+}

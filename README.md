@@ -103,9 +103,9 @@ gave the same scores:
 - **One Boot 4.1.1 pass is cache-assisted.** The trial globbed `/c/Users/*/.m2`, found the
   shared cache past its own home, and saw the Kafka starter there. Hence 8/10 strict.
 - **Tiko costs about 1.6× Spring**, through more tool calls.
-- **Code quality matches Opus 5.5**, so far scored by Opus and Sonnet only: 21.3, 21.1 and
-  22.9 of 25 against Opus's 21.1, 21.5 and 22.9. Fable 5.1 also tests its own work. The
-  third judge, gpt-6-astra, waits for its weekly limit.
+- **Code quality matches Opus 5.5** on the full three-judge panel (Opus, Sonnet,
+  gpt-6-astra): 22.0, 21.2 and 22.5 of 25 against Opus's 21.8, 21.8 and 22.5. Fable 5.1
+  also tests its own work (test quality 4 in 7 of 12 trials, all four on Tiko).
 
 Details: [`results/RESULTS.md`](results/RESULTS.md) → "Fable 5.1 on all three current cells".
 
@@ -169,7 +169,8 @@ only blinded code, against a six-dimension rubric
   in structure and idiomaticity. Spring is slightly better on error handling.
 - **Tiko narrows the gaps between models.** On Spring, Sonnet 5.5 and gpt-6-luna put
   everything into one class and score 15–18; on Tiko every model scores 20–22.5.
-- **Opus 5.5 is first in every cell.**
+- **Opus 5.5 is first in every cell** of the 72-trial sample. Fable 5.1, judged later by
+  the same panel, is level with it (22.0, 21.2 and 22.5 against 21.8, 21.8 and 22.5).
 - **The two vendors tie** (20.1 vs 20.4).
 - **Only Opus and gpt-6.1-sol test their own work.**
 
@@ -562,9 +563,8 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
       Tiko 21.3 vs Spring 19.7 of 25 (p = 0.002), vendors tie, Opus first in every cell
 - [x] **Fable 5.1**, the current Fable, on `spring-411`, `spring-406` and `tiko-060`
       (2026-10-16/17): 9/10 (8/10 strict), 10/10 and 10/10 on v1 and v2; code quality
-      level with Opus 5.5 (provisional, Opus and Sonnet judges)
-- [ ] Fable 5.1 code quality: add the gpt-6-astra judgments after its weekly limit resets
-      (Thu 2026-10-22) and write the final three-judge medians
+      level with Opus 5.5 on the three-judge panel (Astra added 2026-10-27: 22.0, 21.2
+      and 22.5 of 25)
 - [ ] Stronger cache isolation for Spring cells: a per-trial home doesn't stop a
       `/c/Users/*/.m2` glob (e.g. move the shared cache aside during builds)
 - [x] Stage 2 on Tiko 0.6.0 (2026-10-17): Haiku 5.5 10/10, every trial passing on its

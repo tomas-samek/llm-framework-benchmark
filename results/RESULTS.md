@@ -1256,11 +1256,14 @@ ChatGPT Plus weekly limit per judgment.
 | Boot 4.1.1 | 22 | 19.9 | 4.00 | 3.23 | 4.00 | 4.23 | 4.41 | 1.82 |
 | Boot 4.0.6 | 26 | 19.6 | 3.96 | 3.27 | 3.88 | 4.19 | 4.31 | 1.58 |
 
-Core total by model, compared only within a cell (n = 4, Luna 2):
+Core total by model, compared only within a cell (n = 4, Luna 2). Fable 5.1 was judged
+later (2026-10-27, same panel and rubric) and is not part of the 72-trial cell statistics
+above; see "Fable 5.1 on all three current cells":
 
 | Model | Boot 4.1.1 | Boot 4.0.6 | Tiko 0.6.0 |
 |---|---|---|---|
-| Opus 5.5 | **21.8** | **21.8** | **22.5** |
+| Opus 5.5 | 21.8 | **21.8** | **22.5** |
+| Fable 5.1 (added 2026-10-27) | **22.0** | 21.2 | **22.5** |
 | gpt-6.1-sol | 21.2 | 21.5 | 21.5 |
 | gpt-6-astra | 21.2 | 20.5 | 21.8 |
 | Haiku 5.5 | 19.8 | 19.5 | 21.5 |
@@ -1364,36 +1367,45 @@ records.
    do. The cell ran as 5 + 5 across a reset; the first Tiko attempt hit the session limit
    and is archived.
 
-**Code quality (provisional: Opus 5.5 and Sonnet 5.5 only).** 4 passing trials per cell,
+**Code quality (final, three judges; Astra added 2026-10-27).** 4 passing trials per cell,
 drawn with a fixed seed: Boot 4.1.1 01, 02, 04, 05; Boot 4.0.6 02, 05, 06, 08; Tiko 03, 05,
 07, 08.
-- **Judges:** the same blinded bundles and rubric as the 72-trial sample. gpt-6-astra,
-  the third judge, waits for its weekly ChatGPT limit to reset.
-- **Agreement:** the two judges were within 1 point on all 72 scores, exact on 48.
-- **Cost:** Opus $4.91 and Sonnet $2.03 for 12 judgments each.
+- **Judges:** the same blinded bundles, rubric and panel as the 72-trial sample: Opus 5.5,
+  Sonnet 5.5 and gpt-6-astra, median per dimension. Astra judged on 2026-10-27, after its
+  weekly ChatGPT limit reset; Opus and Sonnet on 2026-10-17.
+- **Agreement:** every pair of judges was within 1 point on at least 70 of 72 scores and
+  exact on 48–49; mean pairwise difference 0.32–0.35. No dimension had a spread of 3.
+- **Cost:** Opus $4.91 and Sonnet $2.03 for 12 judgments each; Astra a median 95K input
+  and 1.3K output tokens per judgment.
 
-The other models' scores below are their Opus + Sonnet medians, so the scores are
-comparable:
+Core total (of 25) and test quality (of 5) by cell, every model on the same three-judge
+medians, compared only within a cell:
 
-| Model (Opus + Sonnet median) | Boot 4.1.1 | Boot 4.0.6 | Tiko 0.6.0 |
+| Model (three-judge median) | Boot 4.1.1 | Boot 4.0.6 | Tiko 0.6.0 |
 |---|---|---|---|
-| **Fable 5.1** | **21.3** · tests 3.1 | 21.1 · tests 1.5 | **22.9** · tests 4.4 |
-| Opus 5.5 | 21.1 · 2.5 | **21.5** · 2.3 | **22.9** · 4.1 |
-| gpt-6.1-sol | 20.9 · 3.5 | 20.4 · 2.4 | 21.3 · 4.1 |
-| gpt-6-astra | 20.4 · 1.8 | 20.1 · 1.8 | 20.6 · 2.6 |
-| Haiku 5.5 | 19.6 · 1.0 | 19.6 · 1.0 | 21.4 · 1.0 |
-| Sonnet 5.5 | 17.0 · 1.0 | 18.4 · 1.0 | 20.6 · 1.0 |
-| gpt-6-luna | 17.0 · 1.0 | 15.0 · 1.0 | 19.8 · 1.0 |
-| Fable 5 | — | 19.3 · 1.0 | — |
+| **Fable 5.1** | **22.0** · tests 3.2 | 21.2 · tests 1.5 | **22.5** · tests 4.0 |
+| Opus 5.5 | 21.8 · 2.5 | **21.8** · 2.5 | **22.5** · 4.0 |
+| gpt-6.1-sol | 21.2 · 3.2 | 21.5 · 2.5 | 21.5 · 4.0 |
+| gpt-6-astra | 21.2 · 1.8 | 20.5 · 1.8 | 21.8 · 2.5 |
+| Haiku 5.5 | 19.8 · 1.0 | 19.5 · 1.0 | 21.5 · 1.0 |
+| Sonnet 5.5 | 16.8 · 1.0 | 18.0 · 1.0 | 20.8 · 1.0 |
+| gpt-6-luna | 17.0 · 1.0 | 14.5 · 1.0 | 20.0 · 1.0 |
+| Fable 5 | — | 19.0 · 1.0 | — |
 
 - **Fable 5.1 writes code level with Opus 5.5**, the top model in every cell of the main
-  sample: within 0.4 points everywhere, and tied on Tiko. The gaps are within judge noise
-  for n = 4.
-- **Fable 5.1 tests its own work**, unlike Fable 5: test quality is 4 or more in 6 of 12
-  trials, including all four on Tiko.
-- **The framework effect holds**: Tiko 22.9 against Spring 21.1–21.3.
-- **Both judges are Claude models.** The main sample's caveat on vendor preference applies
-  until Astra's scores are in; the final medians will replace this table.
+  sample: 0.2 ahead on Boot 4.1.1, 0.6 behind on Boot 4.0.6, tied on Tiko. The gaps are
+  within judge noise for n = 4. Astra's scores moved the provisional (Opus + Sonnet)
+  numbers by at most 0.7 and changed no ranking.
+- **Fable 5.1 tests its own work**, unlike Fable 5: test quality is 4 in 7 of 12 trials,
+  including all four on Tiko. The Boot 4.0.6 builds are the exception (1–2 of 5).
+- **The framework effect holds**: Tiko 22.5 against Spring 21.2–22.0, with structure and
+  idiomaticity 4.5–4.75 on Tiko against 4.0 on Boot 4.0.6.
+- **The vendor caveat is closed**: with an OpenAI judge on the panel, Fable 5.1's scores
+  are no longer a Claude-only verdict, and Astra scored it no lower than the Claude judges
+  did (pairwise difference to Opus 0.35, to Sonnet 0.32).
+
+Per-trial judgments: `results/reviews/stage-1-<cell>-f51-<NN>.json`; rows in
+`results/code-quality.csv`.
 
 ## Stage 2 — loop until complies (2026-07-02/03, cost corrected 2026-07-03)
 
