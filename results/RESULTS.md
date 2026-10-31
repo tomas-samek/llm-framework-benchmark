@@ -1407,6 +1407,70 @@ medians, compared only within a cell:
 Per-trial judgments: `results/reviews/stage-1-<cell>-f51-<NN>.json`; rows in
 `results/code-quality.csv`.
 
+### 🆕 Fable 5.1 on Stage 3, the brownfield product search (2026-10-30/31)
+
+Fable 5.1 ran the Stage 3 task (`docs/specs/stage-3-spec.md`: Lucene 9.11.1 full-text
+search over `GET /search` added to a fixed, passing Stage 1 build) on `s3-spring-411` and
+`s3-tiko-060`, N=10 per cell, with the same starting code, prompts, grader and checks as the
+5.5 models (README → "Headline results — Stage 3").
+
+**Harness.** The same sub-agent form as its Stage 1 runs: a headless `claude -p`
+orchestrator per trial (`--setting-sources ""`, `--strict-mcp-config`, auto memory off,
+Workflow/Cron/notification tools disallowed) makes exactly one Agent call with the contestant
+prompt verbatim and `run_in_background false`; the sub-agent inherits the model. `HOME`,
+`USERPROFILE` and `-Dmaven.repo.local` point to a per-trial folder; each trial directory is a
+copy of the scaffold with one baseline commit. The runner scripts were rebuilt on 2026-10-30
+from the Opus 5.5 orchestrator transcripts (the originals were lost with a scratchpad) and
+smoke-tested on Claude Code 2.1.314 before the runs.
+
+**Checked for every trial** (`verify_stage3.py`, then by hand where flagged): the
+orchestrator made one Agent call and nothing else; the sub-agent ran on `claude-fable-5-1`,
+got the prompt byte for byte, handed back normally and ended with its own report; no nested
+agents, no web tools, no app start; no path outside the trial, its own home and the toolchain
+(the one flag, `/w/tools` in Spring 09, is the Maven binary); no process left running and no
+file written after the hand-back. All 20 are clean.
+
+**Compliance: 20/20.** Every build passes the 7 regression scenarios and the 12 search
+checks (`results/stage-3-<cell>-f51-<NN>.{regression,search}.json`).
+
+| Cell | Median sub-agent cost | Range | Median output tokens | Median tool calls | Median wall clock |
+|---|---|---|---|---|---|
+| Boot 4.1.1 | **$2.28** | $1.58–3.03 | 27.3K | 28 | 7.8 min |
+| Tiko 0.6.0 | **$3.62** | $3.31–4.45 | 42.5K | 41 | 11.7 min |
+
+(Exact sub-agent cost = the CLI's `total_cost_usd` minus the orchestrator's own share,
+priced from its transcript; list prices, cache reads at ×0.025. Rows in
+`results/metrics-stage3.csv`.)
+
+- **Most expensive model on Stage 3 by a wide margin:** 3.4× Opus 5.5 on Spring ($0.66)
+  and 4.3× on Tiko ($0.84), with 1.6–1.9× Opus's tool calls. Output tokens, not
+  input, drive it: Fable 5.1 writes 27–43K output tokens per build at $50 per million.
+- **Widest Tiko ÷ Spring gap of any model: 1.59×** (Opus 1.26×, Sonnet 1.09×, Haiku
+  1.49×). On Tiko it hand-builds the HTTP endpoint on `com.sun.net.httpserver` and writes
+  more tests, which shows in the output-token count (42.5K against 27.3K).
+- **Lucene lifecycle:** all 20 keep one `IndexWriter`; 19 refresh a `SearcherManager`
+  after each write and Spring 07 reopens a near-real-time reader with
+  `DirectoryReader.openIfChanged`, which is equivalent. Spring 02 and 10 commit on every
+  update (wasteful on an in-memory index, not wrong). 0/20 persist the index; all use
+  `ByteBuffersDirectory` rebuilt from H2 at startup, like the 60 builds before them.
+- **Tests:** every build adds tests for the search endpoint and keeps the two regression
+  tests of the starting code green (reported in each hand-back; e.g. Spring 01: 9 tests,
+  Tiko 01: 5).
+
+**Run notes.**
+1. **Usage limits, twice.** After trial 01 of each cell, 02–06 of both cells were launched
+   together (10 at once) and all ten were cut by the account's 5-hour limit after about 7
+   minutes ("You've hit your 5-hour limit"). They are archived under
+   `aborted-f51-s3-usage-limit/` and were recreated from the scaffold. The reruns went two
+   at a time (one Spring + one Tiko, `run_stage3_pairs.sh`) with a limit check between
+   pairs, as the astra Tiko reruns did; the first window still cut Tiko 06 (archived as
+   `cut2`, rerun fresh). Nine Stage 3 trials fit one window.
+2. **Nothing else was cut or rerun.** Every graded trial is the first completed attempt of
+   that trial id after the limit cuts; no trial was resumed.
+
+Code quality of these builds will be judged with the Stage 3 rubric together with the
+OpenAI Stage 3 builds, and Stage 3a (the vague cache ticket) will run on them next.
+
 ## Stage 2 — loop until complies (2026-07-02/03, cost corrected 2026-07-03)
 
 Stage 1 is **one-shot**: build, grade, done — the agent never runs its own app. Stage 2

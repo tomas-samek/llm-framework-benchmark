@@ -366,13 +366,14 @@ and adds **full-text product search over HTTP** with Apache Lucene 9.11.1
   network outage, sub-agents launched in the background, orchestrators that didn't hand
   off) were archived and rerun; every graded trial ends with the contestant's own report.
 
-**Compliance: 60/60 (2026-10-17/18).** Every build passes all 7 regression scenarios and
-all 12 search checks. A 4-trial Sonnet pilot, kept separately in
+**Compliance: 80/80 (5.5 models 2026-10-17/18, Fable 5.1 2026-10-30/31).** Every build
+passes all 7 regression scenarios and all 12 search checks. A 4-trial Sonnet pilot, kept separately in
 `results/metrics-stage3-pilot.csv`, was also perfect.
 
 | Median per build | Boot 4.1.1 | Tiko 0.6.0 | Tiko ÷ Spring |
 |---|---|---|---|
-| Opus 5.5 | $0.66 · 17 tool calls | $0.84 · 22 | 1.26× |
+| Fable 5.1 | $2.28 · 28 tool calls | $3.62 · 41 | 1.59× |
+| Opus 5.5 | $0.66 · 17 | $0.84 · 22 | 1.26× |
 | Sonnet 5.5 | $0.26 · 22 | $0.28 · 21 | 1.09× |
 | Haiku 5.5 | $0.030 · 31 | $0.044 · 36 | 1.49× |
 
@@ -383,21 +384,25 @@ share, output included. Per-trial rows: `results/metrics-stage3.csv`.)
 1. **Adding a feature to existing code is easy for every current model, on both
    frameworks.** No regressions anywhere, and no search check failed, including Tiko,
    where the agent hand-builds the HTTP server on the JDK's `com.sun.net.httpserver`.
-2. **Tiko's cost penalty almost disappears on existing code:** 1.1–1.5× Spring, against
+   Fable 5.1 is no exception: 20/20, at 3.4× (Spring) and 4.3× (Tiko) the cost of Opus
+   5.5 and with more tool calls; it is also the model with the widest Tiko ÷ Spring gap.
+2. **Tiko's cost penalty almost disappears on existing code:** 1.1–1.6× Spring, against
    1.8–3.6× (input-side) for building from scratch in Stage 1. A likely reason: the
    existing build already shows how Tiko wires a component, so the agent doesn't have to
    discover it.
-3. **The Lucene lifecycle is mostly right.** All 60 builds keep one long-lived
-   `IndexWriter`, and 58 refresh a `SearcherManager` after each write. Two Haiku Spring
-   builds open a new reader per query, and two Spring builds (Opus, Sonnet) commit on every
-   update, which buys nothing on an in-memory index. All are correct, only wasteful.
-4. **No build persists the index: 0/60.** Every build uses an in-memory
+3. **The Lucene lifecycle is mostly right.** All 80 builds keep one long-lived
+   `IndexWriter`, and 77 refresh a `SearcherManager` after each write (one Fable 5.1
+   Spring build reopens a near-real-time reader with `openIfChanged` instead, which is
+   equivalent). Two Haiku Spring builds open a new reader per query, and four Spring
+   builds (Opus, Sonnet, two Fable 5.1) commit on every update, which buys nothing on an
+   in-memory index. All are correct, only wasteful.
+4. **No build persists the index: 0/80.** Every build uses an in-memory
    `ByteBuffersDirectory` and rebuilds it from H2 at startup. The spec allows either, and
    the rebuild is the simpler correct choice at this size.
 
 **Code quality** of the Stage 3 builds is being scored by the same three-judge panel as
-Stage 1. It will be published once the remaining Stage 3 runs (Fable 5.1, OpenAI) and the
-judging are done.
+Stage 1. It will be published once the remaining Stage 3 runs (OpenAI) and the judging
+are done. Run notes for Fable 5.1 (usage-limit cuts, pacing): `results/RESULTS.md`.
 
 ## Headline results — Stage 3a
 
@@ -488,7 +493,8 @@ most 0.5 and changed no ranking.)
    Tiko the median ticket costs no more than on Spring for any model (0.6–1.0×).
 
 **Still to come:**
-- Stage 3a for Fable 5.1 and the OpenAI models, once they have Stage 3 builds.
+- Stage 3a for Fable 5.1 (its Stage 3 builds are done) and the OpenAI models, once they
+  have Stage 3 builds.
 
 The cache checks, rubric, judge prompt and per-trial data stay private until those runs
 are done.
@@ -589,7 +595,10 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
       HTTP on a fixed Stage 1 build, 7 regression scenarios + 12 search checks
 - [x] Stage 3 runs (2026-10-17/18): Opus, Sonnet and Haiku 5.5 on `spring-411` and
       `tiko-060`, 60/60 perfect; Tiko costs 1.1–1.5× Spring
-- [ ] Stage 3 for Fable 5.1 and the OpenAI models, then the Stage 3 code-quality results
+- [x] Stage 3 for Fable 5.1 (2026-10-30/31): 20/20 perfect on `spring-411` and `tiko-060`;
+      median $2.28 and $3.62 per build, the most expensive model and the widest Tiko ÷
+      Spring gap (1.59×)
+- [ ] Stage 3 for the OpenAI models, then the Stage 3 code-quality results
 - [x] Stage 3a spec and runs (2026-10-18): a vague "add a 60 s cache" ticket on each
       5.5 model's own Stage 3 builds; 60/60 pass all 28 checks; Opus declines 16/20 and
       leads the judging (14 of 15 on the three-judge median, against 12 for Sonnet and
