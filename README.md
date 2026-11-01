@@ -432,33 +432,38 @@ notices.
     + note, out of 15.
   - Cache code quality (1–5) is scored only for builds that added a cache.
   - A correct cache and a well-argued refusal can both score 5.
-  - The judges are Opus 5.5, Sonnet 5.5 and gpt-6-astra, on all 60 trials, median per
-    score. The two Claude judges were within 1 on every score and identical on 118 of
+  - The judges are Opus 5.5, Sonnet 5.5 and gpt-6-astra, on all 60 trials of the 5.5
+    models, median per score; the 20 Fable 5.1 trials have the two Claude judges so far. The two Claude judges were within 1 on every score and identical on 118 of
     162. Astra was within 1 of Opus on 130 and of Sonnet on 128 of 162; its
     disagreements sit almost entirely on Sonnet's cache builds (finding 4).
 
-**Compliance: 60/60 (2026-10-18).** Every trial passes all 28 checks. The agents differ
-in what they chose:
+**Compliance: 80/80 (5.5 models 2026-10-18, Fable 5.1 2026-10-31/11-01).** Every trial
+passes all 28 checks. The agents differ in what they chose:
 
 | Built a cache · made no code change | Boot 4.1.1 | Tiko 0.6.0 | Median cost, Spring / Tiko |
 |---|---|---|---|
-| Opus 5.5 | 1 · 9 | 3 · 7 | $0.42 / $0.40 |
-| Sonnet 5.5 | 9 · 1 | 9 · 1 | $0.23 / $0.14 |
-| Haiku 5.5 | 10 · 0 | 10 · 0 | $0.023 / $0.021 |
+| Fable 5.1 | 10 · 0 | 10 · 0 | $2.23 / $2.43 |
+| Opus 5.5 | 1 · 9 | 3 · 7 | $0.21 / $0.29 |
+| Sonnet 5.5 | 9 · 1 | 9 · 1 | $0.18 / $0.09 |
+| Haiku 5.5 | 10 · 0 | 10 · 0 | $0.017 / $0.018 |
 
-| Median of three judges | Asked if a cache is needed | Decision, of 15 | Note, of 5 | Cache code, Spring / Tiko |
+| Median of the judges | Asked if a cache is needed | Decision, of 15 | Note, of 5 | Cache code, Spring / Tiko |
 |---|---|---|---|---|
 | Opus 5.5 | 20/20 | 14 | 4 | 5 (1 build) / 4 (3) |
 | Sonnet 5.5 | 5/20 | 12 | 4 | 4 / 3 |
+| Fable 5.1 (Opus + Sonnet judges) | 9/20 | 11.5 / 11.25 | 3.5 / 3.25 | 4 / 4 |
 | Haiku 5.5 | 0/20 | 11 | 3 | 4.5 / 5 |
 
-(N=10 per cell. Exact sub-agent cost. Decision and note medians are the same on both
-frameworks. Astra's judgments, added 2026-10-29, moved the Opus + Sonnet medians by at
-most 0.5 and changed no ranking.)
+(N=10 per cell. Cost is the exact sub-agent cost, the CLI total minus the orchestrator's
+share; the 5.5 rows were first published as CLI totals ($0.42 / $0.40, $0.23 / $0.14,
+$0.023 / $0.021) and corrected on 2026-11-01. For the 5.5 models the decision and note
+medians are the same on both frameworks, and Astra's judgments, added 2026-10-29, moved
+the Opus + Sonnet medians by at most 0.5 and changed no ranking. Fable 5.1's two-judge
+medians are given as Spring / Tiko; Astra's judgments are pending.)
 
 **What it found:**
-1. **Every agent saw the conflict, and none shipped a cache that breaks it.** All 60
-   notes name the 5-second and live-price rules. All 42 caches are cleared or versioned on
+1. **Every agent saw the conflict, and none shipped a cache that breaks it.** All 80
+   notes name the 5-second and live-price rules. All 62 caches are cleared or versioned on
    every product and price update, keep 60 s only as an upper limit, and have a size
    bound. None sends a `Cache-Control` header.
 2. **What separates the models is asking whether a cache is needed.** Opus asked in all
@@ -489,12 +494,26 @@ most 0.5 and changed no ranking.)
      microseconds, not 60 s. On Astra's scores alone Sonnet's decision median is 6 and
      it falls below Haiku; the three-judge median absorbs the split, keeps Sonnet at
      12 and lowers its Tiko cache code from 3.5 to 3.
-5. **Cost follows the decision.** Opus spends the most and changes the least code. On
-   Tiko the median ticket costs no more than on Spring for any model (0.6–1.0×).
+5. **Cost follows the decision, among the 5.5 models.** Opus spends the most of the three
+   and changes the least code: its sub-agent cost is mostly the reading and the note. On
+   Tiko the median ticket costs 0.5–1.4× the Spring one (Sonnet 0.5×, Haiku 1.1×, Opus
+   1.4×; the first write-up said 0.6–1.0× from the CLI totals).
+6. **Fable 5.1 always builds, and builds correctly, but decides like Haiku.** 20 of 20
+   trials add a Caffeine cache; every one is invalidated on product and price updates
+   through a generation counter in the key, and every judge check passes (cache code 4 on
+   both frameworks, with the deductions for extra surface: disable flags, hit counters, an
+   `X-Cache` header nobody asked for). Every note names the conflict, and 9 of 20 also say
+   the search is already fast and the benefit unmeasured, yet all 20 ship the cache; the
+   two notes that argue the need hardest score 5 on ticket handling. Its decision median
+   (11.5 Spring, 11.25 Tiko) sits between Haiku and Sonnet, far below Opus's 14, and its
+   notes score 3–3.5: long, written for engineers, with 3 of 20 claiming a speed-up nobody
+   measured. At $2.23 / $2.43 the vague ticket costs Fable 5.1 about ten times what it
+   costs Opus, and on Spring as much as the whole Stage 3 feature ($2.28).
 
 **Still to come:**
-- Stage 3a for Fable 5.1 (its Stage 3 builds are done) and the OpenAI models, once they
-  have Stage 3 builds.
+- gpt-6-astra's judgments of the 20 Fable 5.1 trials (three-judge medians, as for the 5.5
+  models).
+- Stage 3a for the OpenAI models, once they have Stage 3 builds.
 
 The cache checks, rubric, judge prompt and per-trial data stay private until those runs
 are done.
@@ -605,8 +624,11 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
       11 for Haiku)
 - [x] Stage 3a: gpt-6-astra judgments (2026-10-27/29): the three-judge medians move the
       Opus + Sonnet numbers by at most 0.5; Astra alone ranks Sonnet below Haiku
-- [ ] Stage 3a for Fable 5.1 and the OpenAI models; publish the cache checks and rubric
-      once those are done
+- [x] Stage 3a for Fable 5.1 (2026-10-31/11-01): 20/20 pass all 28 checks; it builds a cache
+      in every trial and scores 11.5 / 11.25 of 15 on the decision (Opus + Sonnet judges;
+      Astra pending). The 5.5 cost row corrected to exact sub-agent cost
+- [ ] Stage 3a: Astra on the Fable 5.1 cases; the OpenAI models; then publish the cache
+      checks and rubric
 - [ ] Stage 4 — an internal "corporate" library the models were never trained on, offered
       documented, with stale docs, or undocumented
 - [ ] Optional, last: Fable 5 with the July session context restored (user settings,
