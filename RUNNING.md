@@ -23,7 +23,7 @@ Keep it identical across agents — that is what makes the comparison fair.
 ## 1. Create a fresh trial workspace
 
 ```
-# <scaffold> ∈ { spring, spring41, spring3, tiko, tiko3, tiko5, tiko6 }
+# <scaffold> ∈ { spring, spring41, spring3, tiko, tiko3, tiko5, tiko6, tiko8 }
 # <cell>     = the result-cell name, e.g. spring-406, spring-411, tiko-060, tiko-060-mcp
 cp -a scaffolds/<scaffold>/notify/.  <work>/<cell>/trial-<prefix>-NN/
 cp docs/specs/stage-1-spec.md        <work>/<cell>/trial-<prefix>-NN/TASK-SPEC.md
