@@ -29,7 +29,7 @@ tests), with hooks for **efficiency** and **code quality**.
 > `.ai-skills/`), compile-time wiring validation, and an MCP topology server. Here it
 > is the test case for the question *"can an agent succeed on a framework it was never
 > trained on, given good in-repo affordances?"* (Stage-1 answer: yes — 86% median on
-> Tiko 0.2.2, then 100% on 0.5.0 and 0.6.0 across three model generations.)
+> Tiko 0.2.2, then 100% on 0.5.0, 0.6.0 and 0.8.0 across three model generations.)
 
 ## Headline results — Stage 1
 
@@ -152,6 +152,22 @@ on a framework it was never trained on, and cheaper models lose almost nothing: 
 input-side cost per build is $0.95 for Opus 5.5, $0.33 for Sonnet 5.5 and $0.05 for
 Haiku 5.5.
 
+**Tiko 0.8.0 (2026-12-01/02): 35/35 on v1 and v2, and a typed signal every build used.**
+0.8.0 gives agents an exception for "this record can never be decoded"
+(`UndecodablePayloadException`), the gap behind both 0.6.0 v2 misses. All 35 builds (Opus
+and Sonnet N=10, Haiku N=15) skip bad messages through it, where 0.6.0 builds improvised
+a check of their own or switched the policy to `SKIP`. Against a 0.6.0 control run under
+the same harness (N=5 per model, also 15/15), median per build:
+- **Haiku 5.5 needs fewer API calls:** 15 against 21 (p = 0.026), and cost falls from
+  $0.039 to $0.032 (p = 0.053).
+- **Sonnet 5.5 moves the same way, not significantly:** 10 against 13 calls, $0.31 against
+  $0.34.
+- **Opus 5.5 doesn't change:** $1.19 and about 19 calls on both.
+
+The control matters: the newer harness alone cuts the input-side cost of 0.6.0 itself by
+31–55%, so set against the published 0.6.0 numbers, 0.8.0 would have looked 38–64% cheaper.
+Details: [`results/RESULTS.md`](results/RESULTS.md) → "Tiko 0.8.0 on the 5.5 models".
+
 **Tiko's MCP server doesn't change the result (2026-10-15).** With the scaffold's
 `tiko-mcp` topology server attached and the protocol's "use it to validate" instruction,
 gpt-6-luna, Haiku 5.5 and gpt-6.1-sol scored 10/10, 10/10 (8/10 v2) and 10/10. Without
@@ -205,19 +221,22 @@ depend on price, and call count is what drives cost (see finding 6). Costs are
 reconstructed from transcripts (`conformance/token-accounting.py`; read the erratum in
 `results/pricing.md` before comparing with older published figures).
 
-| Model | Tiko 0.2.2 | Tiko 0.3.0 | Tiko 0.5.0 | Tiko 0.6.0 |
-|---|---|---|---|---|
-| **Fable 5** | $5.73 · 37 calls · 100% | $4.68 · 29 · 100% | **$2.58 · 14 · 100%** | — |
-| **Sonnet 5** | — | $4.14 · 77 · 100% | **$2.34 · 50 · 100%** | — |
-| Opus 4.8 | $2.90 · 41 · 86% | $3.11 · 50 · 100% | — | — |
-| Sonnet 4.6 | $2.42 · 93 · 86% | — | — | — |
-| Opus 5 | — | — | $3.54 · 47 · 100% | — |
-| Opus 5.5 | — | — | — | $1.22¹ · 23 · 100% |
-| Sonnet 5.5 | — | — | — | $0.36¹ · 12 · 100% |
-| Haiku 5.5 | — | — | — | $0.06¹ · 17 · 100% |
+| Model | Tiko 0.2.2 | Tiko 0.3.0 | Tiko 0.5.0 | Tiko 0.6.0 | Tiko 0.8.0² |
+|---|---|---|---|---|---|
+| **Fable 5** | $5.73 · 37 calls · 100% | $4.68 · 29 · 100% | **$2.58 · 14 · 100%** | — | — |
+| **Sonnet 5** | — | $4.14 · 77 · 100% | **$2.34 · 50 · 100%** | — | — |
+| Opus 4.8 | $2.90 · 41 · 86% | $3.11 · 50 · 100% | — | — | — |
+| Sonnet 4.6 | $2.42 · 93 · 86% | — | — | — | — |
+| Opus 5 | — | — | $3.54 · 47 · 100% | — | — |
+| Opus 5.5 | — | — | — | $1.22¹ · 23 · 100% | $1.17 · 19 · 100% |
+| Sonnet 5.5 | — | — | — | $0.36¹ · 12 · 100% | $0.33 · 11 · 100% |
+| Haiku 5.5 | — | — | — | $0.06¹ · 17 · 100% | $0.04 · 16 · 100% |
 
 ¹ Lower bound: the input side is exact, but only ~15% of 0.6.0's API calls carry a
 final output-token record. N=10 per 0.6.0 model (Haiku N=15), N=5 elsewhere.
+² Exact sub-agent cost under the headless sub-agent harness (N=10, Haiku N=15). Not
+comparable with the 0.6.0 column, which used another harness: compare with the
+same-harness 0.6.0 control below.
 
 **Fable 5 is the only model measured on three Tiko releases.** With the model held
 fixed, cost per build fell **55%** ($5.73 → $2.58) and API calls fell **61%**
@@ -239,6 +258,19 @@ any Tiko cell and its call counts the lowest, but no model was run on both 0.5.0
 0.6.0, so that step can't be split between Tiko, the newer models and the pricing.
 The Tiko 0.3.0 and Spring token and cost tables, by model, are in `results/RESULTS.md`
 → "Erratum (2026-10-11)".
+
+**0.6.0 → 0.8.0 is measured on the same models (2026-12-01/02)**, against a 0.6.0
+control run under the 0.8.0 cell's harness (N=5 per model). Average exact sub-agent cost
+per build, average API calls:
+
+| Model | Tiko 0.6.0 (control) | Tiko 0.8.0 | Calls, p |
+|---|---|---|---|
+| Opus 5.5 | $1.16 · 19.0 calls | $1.17 · 19.2 calls | 0.59 |
+| Sonnet 5.5 | $0.35 · 12.8 | $0.33 · 10.9 | 0.32 |
+| Haiku 5.5 | $0.039 · 20.8 | $0.036 · 15.7 | **0.026** |
+
+Only Haiku's drop in calls is significant. On these models 0.8.0 saves the smallest one
+work and leaves the largest where it was.
 
 ### What it found
 
@@ -589,6 +621,9 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
       10/10 everywhere; gpt-6-luna 2/10, 2/10 on Boot 4.1.1/4.0.6 and 9/10 on Tiko 0.6.0
 - [x] Tiko 0.6.0 with the MCP topology server (2026-10-15): no significant change for
       gpt-6-luna, Haiku 5.5 or gpt-6.1-sol; only 5 of 30 trials called the server
+- [x] Tiko 0.8.0 on the 5.5 models (2026-12-01/02): 35/35 on v1 and v2, every build using
+      the new `UndecodablePayloadException`; against a same-harness 0.6.0 control (15/15),
+      Haiku needs 29% fewer API calls (p = 0.026), Sonnet and Opus show no significant change
 - [ ] Optional: an MCP arm that requires the tools, to test whether MCP helps when used
 - [ ] Other vendors' agents (e.g. Gemini), and OpenAI models on the older cells
 - [x] `RUNNING.md` carries the exact 2026-10 contestant prompts (Spring, Tiko, Tiko MCP

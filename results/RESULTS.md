@@ -5,7 +5,9 @@
 > ["Multi-model extension" below](#-multi-model-extension--sonnet-5--fable-5-added-tiko-030-added-2026-07-0102),
 > and the current-version Tiko result is in
 > ["Tiko 0.6.0"](#-tiko-060--three-new-models-first-run-graded-on-both-fixture-sets-2026-10-11)
-> (0.5.0 and 0.3.0 are kept just above it as prior-version comparison points). Its
+> (0.5.0 and 0.3.0 are kept just above it as prior-version comparison points); the newer
+> release is in ["Tiko 0.8.0 on the 5.5 models"](#-tiko-080-on-the-55-models-against-a-same-harness-060-control-2026-120102),
+> with a same-harness 0.6.0 control. Its
 > Spring counterpart on the same current models is
 > ["Spring Boot 4.1.1 on the 5.5 models"](#-spring-boot-411-on-the-55-models-2026-10-12). Read the
 > [2026-10-11 erratum](#erratum-2026-10-11-output-tokens-undercounted-two-model-mislabels)
@@ -590,6 +592,8 @@ $0.91 · 28.2; Opus 4.8 $1.11 · 24.8 and $0.89 · 18.0.
   Tiko 0.4.0's agent-documentation overhaul (a timing match, not a measured cause).
 - **0.6.0 can't be attributed:** it was run only on the 5.5 generation, at new prices,
   and no model was run on both 0.5.0 and 0.6.0.
+- **0.6.0 → 0.8.0 is measured (2026-12-01/02)** on the same models against a same-harness
+  0.6.0 control, not against this table's 0.6.0 column: see "Tiko 0.8.0 on the 5.5 models".
 - **The cross-cell headline below no longer holds for every model.** With `tiko-050`
   included, Fable 5's cheapest Tiko cell ($2.58) is below its priciest Spring cell
   (`spring`, $2.88, the original confounded scaffold). It still holds for Sonnet 5 and
@@ -1470,6 +1474,113 @@ priced from its transcript; list prices, cache reads at ×0.025. Rows in
 
 Code quality of these builds will be judged with the Stage 3 rubric together with the
 OpenAI Stage 3 builds, and Stage 3a (the vague cache ticket) will run on them next.
+
+### 🆕 Tiko 0.8.0 on the 5.5 models, against a same-harness 0.6.0 control (2026-12-01/02)
+
+The first Tiko release-to-release comparison on the same models. `tiko-080` is the Stage 1
+cell on `scaffolds/tiko8/notify/` (`tiko-archetype:0.8.0` from Maven Central, see
+`scaffolds/tiko8/GENERATE.md`), with the 2026-10 Tiko prompt and only the version changed.
+Opus 5.5 and Sonnet 5.5 N=10, Haiku 5.5 N=15, graded on v1 and v2.
+
+**What 0.8.0 changes for this task.** Its docs give agents a type for "this record can never
+be decoded": the bundled `JsonKafkaSerializer` now raises `io.tiko.UndecodablePayloadException`,
+and `kafka.md` shows a `KafkaIngestErrorDecider` branching on it. In 0.6.0 there was no such
+type ([tiko-di#549](https://github.com/tomas-samek/tiko-di/issues/549)), and both of the 0.6.0
+cell's v2 misses were Haiku deciders checking for an exception Tiko never attached. The
+default is unchanged: `poison-record-policy` is still `SEEK`.
+
+**Why a control.** These trials ran under the sub-agent harness used for Fable 5.1 and
+Stage 3, not the interactive one the published `tiko-060` cell used (2026-10-11/12). The
+harness alone moves cost and call counts, so the same 0.6.0 scaffold and prompt were run
+again under the new harness as `tiko-060-sub`, N=5 per model.
+
+**Harness** (both cells; Claude Code 2.1.333). A headless orchestrator per trial
+(`claude -p --setting-sources "" --strict-mcp-config`, auto memory off, Workflow, Cron and
+notification tools disallowed) makes exactly one Agent call with the contestant prompt
+verbatim; the sub-agent inherits the model. `HOME`, `USERPROFILE` and `-Dmaven.repo.local`
+point to a per-trial folder. Trials ran in waves of five. The Haiku control was interleaved
+with the 0.8.0 Haiku trials in the same waves (2026-12-01); the Opus and Sonnet controls ran
+about 14 hours after their 0.8.0 trials (2026-12-02).
+
+**Checked for every trial** (`verify_stage3.py`, then by hand where flagged): the sub-agent
+ran on the named model, got the prompt byte for byte, handed back, reported BUILD SUCCESS and
+kept the Tiko version; the app was never started (every automated flag was a heredoc body,
+or a one-class `java T.java` probe of `JsonKafkaSerializer` in `/tmp` by Opus control o55-02
+and o55-05). Paths outside the trial:
+- two Haiku trials listed `C:\Users` (0.8.0 h55-08, control h55-05), and Sonnet control
+  s55-05 ran `find ~/.m2 /c/Users -name tiko-kafka-0.6.0.jar | head -1`, which returned its
+  own home's jar. Nothing but paths was printed, and Tiko's jars are the same everywhere.
+- control h55-05 also compiled a scratch `Check.java` in `%TEMP%`; control h55-02 tried a
+  write outside the trial and Claude Code's classifier blocked it.
+- no trial read another trial, fixtures, results or the oracle. All 55 are kept.
+
+| Cell | Model | N | v1 | v2 |
+|---|---|---|---|---|
+| `tiko-080` | Opus 5.5 | 10 | **10/10** | **10/10** |
+| `tiko-080` | Sonnet 5.5 | 10 | **10/10** | **10/10** |
+| `tiko-080` | Haiku 5.5 | 15 | **15/15** | **15/15** |
+| `tiko-060-sub` (control) | Opus 5.5 | 5 | **5/5** | **5/5** |
+| `tiko-060-sub` (control) | Sonnet 5.5 | 5 | **5/5** | **5/5** |
+| `tiko-060-sub` (control) | Haiku 5.5 | 5 | **5/5** | **5/5** |
+
+**Poison handling converged on the documented pattern.** All 35 `tiko-080` builds register
+a `KafkaIngestErrorDecider` that skips on `UndecodablePayloadException`; none set
+`poison-record-policy: SKIP`. In the control,
+12 of 15 wrote a decider of their own design and 3 (Sonnet s55-01, s55-04, Haiku h55-02)
+set `SKIP`, a mix like the published cell's (27 deciders, 6 `SKIP`, 2 bypasses of 35). The Haiku v2 stall of the 0.6.0 cell (2 of
+15) did not recur in either cell, so 0 of 15 against 2 of 15 is not evidence by itself.
+
+**Cost and calls, 0.8.0 against the control.** Exact sub-agent cost (CLI total minus the
+orchestrator's share) and output tokens from the CLI; input-side cost and API calls
+reconstructed from the sub-agent transcript with `conformance/token-accounting.py`, the
+measure of the published 0.6.0 table. Medians, with average API calls in brackets;
+p is an exact two-sided Mann-Whitney test (permutation, mid-ranks for ties).
+
+| Model | Sub-agent cost | Input-side cost | API calls | Output tokens | Tool calls (avg) |
+|---|---|---|---|---|---|
+| Opus 5.5, 0.8.0 | $1.19 | $0.59 | 19.5 (19.2) | 28.3K | 36.7 |
+| Opus 5.5, 0.6.0 control | $1.19 | $0.56 | 18 (19.0) | 29.2K | 38.0 |
+| p | 0.95 | 0.59 | 0.59 | 0.68 | 0.52 |
+| Sonnet 5.5, 0.8.0 | $0.31 | $0.20 | 10 (10.9) | 15.7K | 25.3 |
+| Sonnet 5.5, 0.6.0 control | $0.34 | $0.23 | 13 (12.8) | 17.1K | 26.8 |
+| p | 0.37 | 0.37 | 0.32 | 0.21 | 0.62 |
+| Haiku 5.5, 0.8.0 | $0.032 | $0.017 | 15 (15.7) | 29.1K | 36.5 |
+| Haiku 5.5, 0.6.0 control | $0.039 | $0.021 | 21 (20.8) | 34.3K | 36.6 |
+| p | 0.053 | 0.053 | **0.026** | 0.053 | 0.59 |
+
+- **Haiku 5.5 builds with fewer API calls on 0.8.0:** 15 against 21 (−29%, p = 0.026), and
+  in less time: 170 s against 227 s median (p = 0.014; the two Haiku arms ran in the same
+  waves, so wall clock is comparable). Cost and output tokens fall by 18% and 15%, at
+  p = 0.053.
+- **Sonnet 5.5 moves the same way, not significantly:** 10 against 13 calls, $0.31 against
+  $0.34.
+- **Opus 5.5 doesn't change:** $1.19 on both, 19 calls on both.
+- **The plausible mechanism is less discovery work.** Shell calls that inspect the Tiko jars
+  (`javap`, jar listings, probe classes) fall in every model: Opus 3.9 against 4.8 per trial,
+  Haiku 1.2 against 1.8, Sonnet 0 of 10 trials against 3 of 5. This is a count of commands,
+  not a measured cause.
+- **Wall clock for Opus and Sonnet isn't comparable:** their controls ran 14 hours later in
+  mixed Opus/Sonnet waves, and came out 46–48 s slower at the same call counts.
+
+**The harness effect, measured.** The control is the same scaffold, prompt and models as the
+published `tiko-060` cell; only the harness differs. Median input-side cost per build and
+average API calls:
+
+| Model | Published `tiko-060` (interactive, CC 2.1.296) | `tiko-060-sub` (headless sub-agent, CC 2.1.333) |
+|---|---|---|
+| Opus 5.5 | $0.95 · 22.7 calls | $0.56 · 19.0 calls |
+| Sonnet 5.5 | $0.33 · 11.7 | $0.23 · 12.8 |
+| Haiku 5.5 | $0.047 · 16.5 | $0.021 · 20.8 |
+
+The headless harness is 31–55% cheaper on the input side, most likely because its context
+carries no user settings, plugins or memory; the Claude Code version changed too, and the
+two aren't separated. Compared with the published cell instead of the control, 0.8.0 would
+have looked 38% cheaper for Opus, which the control shows is the harness, not Tiko.
+
+**Cost of the run:** $26.10 CLI total for the 55 trials ($23.22 sub-agent, the rest
+orchestrators). Per-trial metrics: `W:/bench-contestants/claude/<cell>/metrics.json`
+(private harness); rows in `metrics.csv` and `metrics-v2.csv` carry the exact sub-agent cost,
+its output tokens and tool calls.
 
 ## Stage 2 — loop until complies (2026-07-02/03, cost corrected 2026-07-03)
 
