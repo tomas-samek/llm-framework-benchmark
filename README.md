@@ -168,6 +168,20 @@ The control matters: the newer harness alone cuts the input-side cost of 0.6.0 i
 31–55%, so set against the published 0.6.0 numbers, 0.8.0 would have looked 38–64% cheaper.
 Details: [`results/RESULTS.md`](results/RESULTS.md) → "Tiko 0.8.0 on the 5.5 models".
 
+**The three OpenAI models on Tiko 0.8.0 (2026-12-02/03): 29/30, the same as on 0.6.0.**
+gpt-6-astra and gpt-6.1-sol went 10/10 and gpt-6-luna 9/10 on v1 and v2. A same-day 0.6.0
+control (N=5 per model) went 14/15.
+- **The new exception changes their code.** 19 of 30 builds skip bad messages through
+  `UndecodablePayloadException`: Astra 9 and Sol 7, but Luna only 3. In the 0.6.0 control
+  none do (p < 0.0001), and 14 of 15 just set `SKIP`.
+- **Luna's 0.8.0 miss is in that code.** It caught the exception only to silence a log
+  line and left the policy at `SEEK`, so the price topic stalled on the bad record.
+- **Effort doesn't change.** Output tokens, tool calls, generation time and uncached input
+  all match the control (every p ≥ 0.2).
+- **The control is needed here too.** Against October's 0.6.0 cell, 0.8.0 would look
+  significantly faster for Astra and Sol, but the control has drifted from October the
+  same way.
+
 **Tiko's MCP server doesn't change the result (2026-10-15).** With the scaffold's
 `tiko-mcp` topology server attached and the protocol's "use it to validate" instruction,
 gpt-6-luna, Haiku 5.5 and gpt-6.1-sol scored 10/10, 10/10 (8/10 v2) and 10/10. Without
@@ -270,7 +284,8 @@ per build, average API calls:
 | Haiku 5.5 | $0.039 · 20.8 | $0.036 · 15.7 | **0.026** |
 
 Only Haiku's drop in calls is significant. On these models 0.8.0 saves the smallest one
-work and leaves the largest where it was.
+work and leaves the largest where it was. The three OpenAI models, measured the same way
+against a same-day 0.6.0 control, show no significant change in tokens, tool calls or time.
 
 ### What it found
 
@@ -624,6 +639,9 @@ runs/   per-trial workspaces (git-ignored; see runs/README.md)
 - [x] Tiko 0.8.0 on the 5.5 models (2026-12-01/02): 35/35 on v1 and v2, every build using
       the new `UndecodablePayloadException`; against a same-harness 0.6.0 control (15/15),
       Haiku needs 29% fewer API calls (p = 0.026), Sonnet and Opus show no significant change
+- [x] Tiko 0.8.0 on the three OpenAI models (2026-12-02/03): astra and Sol 10/10, Luna 9/10;
+      19 of 30 builds use `UndecodablePayloadException` (0 of 15 in a same-day 0.6.0 control);
+      no significant change in effort against the control
 - [ ] Optional: an MCP arm that requires the tools, to test whether MCP helps when used
 - [ ] Other vendors' agents (e.g. Gemini), and OpenAI models on the older cells
 - [x] `RUNNING.md` carries the exact 2026-10 contestant prompts (Spring, Tiko, Tiko MCP

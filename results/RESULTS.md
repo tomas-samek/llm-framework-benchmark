@@ -7,7 +7,7 @@
 > ["Tiko 0.6.0"](#-tiko-060--three-new-models-first-run-graded-on-both-fixture-sets-2026-10-11)
 > (0.5.0 and 0.3.0 are kept just above it as prior-version comparison points); the newer
 > release is in ["Tiko 0.8.0 on the 5.5 models"](#-tiko-080-on-the-55-models-against-a-same-harness-060-control-2026-120102),
-> with a same-harness 0.6.0 control. Its
+> with a same-harness 0.6.0 control, and on the three OpenAI models in its last subsection. Its
 > Spring counterpart on the same current models is
 > ["Spring Boot 4.1.1 on the 5.5 models"](#-spring-boot-411-on-the-55-models-2026-10-12). Read the
 > [2026-10-11 erratum](#erratum-2026-10-11-output-tokens-undercounted-two-model-mislabels)
@@ -1581,6 +1581,124 @@ have looked 38% cheaper for Opus, which the control shows is the harness, not Ti
 orchestrators). Per-trial metrics: `W:/bench-contestants/claude/<cell>/metrics.json`
 (private harness); rows in `metrics.csv` and `metrics-v2.csv` carry the exact sub-agent cost,
 its output tokens and tool calls.
+
+#### The three OpenAI models on Tiko 0.8.0, against a same-day 0.6.0 control (2026-12-02/03)
+
+The same cell on gpt-6-astra, gpt-6.1-sol and gpt-6-luna, N=10 each, with a 0.6.0 control
+(`tiko-060-rerun`, N=5 per model) run alongside it. The harness is the October OpenAI one
+unchanged:
+- Codex CLI 0.162.1, medium reasoning, elevated Windows sandbox.
+- Plugins, apps and subagents off.
+- Per-trial scaffold outside the repo and per-trial empty Maven repository.
+
+The prompts are the Claude 0.8.0 and 0.6.0 prompts byte for byte, apart from the trial
+path. Trials ran in parallel batches of five, paced against the ChatGPT Plus 5-hour limit.
+
+**Checked for every trial** (`verify_codex.py`, flags by hand):
+- each session ran the named model at medium effort and got the prompt byte for byte;
+- one turn completed, with no errors and no usage-limit cut;
+- `tiko.version` kept and a jar built;
+- no subagent or web use;
+- no path outside the trial, its Maven repository and the toolchain.
+
+Every "app start" flag was `mvn exec:java` inside a README or source file written through
+a heredoc; no trial started the app. All 45 are kept.
+
+| Cell | Model | N | v1 | v2 |
+|---|---|---|---|---|
+| `tiko-080` | gpt-6-astra | 10 | **10/10** | **10/10** |
+| `tiko-080` | gpt-6.1-sol | 10 | **10/10** | **10/10** |
+| `tiko-080` | gpt-6-luna | 10 | **9/10** | **9/10** |
+| `tiko-060-rerun` (control) | gpt-6-astra | 5 | **5/5** | **5/5** |
+| `tiko-060-rerun` (control) | gpt-6.1-sol | 5 | **5/5** | **5/5** |
+| `tiko-060-rerun` (control) | gpt-6-luna | 5 | **4/5** | **4/5** |
+
+**Luna's two failures differ, and only one is new:**
+- **0.8.0 lun-02 (6/7 on both fixtures)** caught `UndecodablePayloadException`, but only
+  in a global `errorHandler` that silences its log line. It never wrote a decider or set a
+  policy, so `poison-record-policy` stayed `SEEK`. The `price-updates` partition stalled
+  silently on the malformed record, and every later price was lost:
+  - on v1, `buyB` got the old price (AC6);
+  - on v2, `buy5` got no price (AC5).
+
+  This is 0.8.0's new type used in the wrong place.
+- **Control lun-03 (0/7)** handled the poison record (`SKIP`), then called its own
+  `@KafkaSink` method directly instead of publishing on the `EventBus`, so nothing reached
+  the sink. This is the same application bug as October's one Luna Tiko failure (lun-10).
+
+9/10 against 4/5 is no difference (Fisher p = 1.0). October's Luna cell was also 9/10.
+
+**Poison handling: 0.8.0 moves Astra and Sol to the typed exception.**
+
+| Model | 0.8.0: decider on `UndecodablePayloadException` | 0.8.0: other | 0.6.0 control |
+|---|---|---|---|
+| gpt-6-astra | 9/10 | 1 `SKIP` | 4 `SKIP`, 1 decider |
+| gpt-6.1-sol | 7/10 | 2 skip-everything deciders, 1 `SKIP` | 5 `SKIP` |
+| gpt-6-luna | 3/10 | 5 `SKIP`, 1 decider without it, 1 error handler only (lun-02) | 5 `SKIP` |
+
+- **On 0.6.0 the OpenAI models just set `SKIP`:** 14 of 15. Claude mostly wrote its own
+  decider there.
+- **On 0.8.0, 19 of 30 write the documented decider, against 0 of 15 in the control**
+  (Fisher p < 0.0001). `SKIP` falls from 14/15 to 7/30.
+- **Luna follows the new pattern least.** Half its builds still set `SKIP`, and its one
+  0.8.0 failure is in this code. Claude 5.5 used the decider in 35 of 35 builds.
+
+**Effort, 0.8.0 against the control and against October's `tiko-060` cell.** Codex gives
+exact per-session token totals. Tool calls are shell commands plus file edits; generation
+time is the Codex session. Medians; p is an exact two-sided Mann-Whitney test (permutation,
+mid-ranks).
+
+| Model | Cell | Output tokens | Tool calls | Generation time | Uncached input |
+|---|---|---|---|---|---|
+| gpt-6-astra | 0.8.0 | 5.7K | 11 | 192 s | 45K |
+| gpt-6-astra | 0.6.0 control | 6.3K | 14 | 200 s | 42K |
+| gpt-6-astra | October 0.6.0 | 6.0K | 15 | 238 s | 46K |
+| gpt-6.1-sol | 0.8.0 | 7.4K | 13 | 226 s | 47K |
+| gpt-6.1-sol | 0.6.0 control | 7.7K | 17 | 273 s | 47K |
+| gpt-6.1-sol | October 0.6.0 | 9.2K | 18 | 368 s | 57K |
+| gpt-6-luna | 0.8.0 | 5.2K | 12 | 168 s | 53K |
+| gpt-6-luna | 0.6.0 control | 5.3K | 11 | 183 s | 56K |
+| gpt-6-luna | October 0.6.0 | 5.6K | 11 | 134 s | 40K |
+
+- **0.8.0 against the control: no significant change in any model or measure** (every
+  p ≥ 0.2). Astra and Sol use 3–4 fewer tool calls, in the same direction
+  as Claude, but not significantly at N=10 against 5.
+- **Against October the picture would be different, and wrong.** 0.8.0 is significantly
+  faster than October for astra (p = 0.015) and Sol (p < 0.001), with fewer tool calls for
+  both (p = 0.04 and 0.015). Luna, by contrast, is slower than October and reads more
+  uncached input (p = 0.005 and 0.011). The control has drifted from October the same
+  way: Sol generation 273 s against 368 s (p = 0.008), Luna 183 s against 134 s (p = 0.012).
+  Seven weeks moved the OpenAI service more than the Tiko release did. The control is the
+  comparison to use, as on the Claude side.
+- **One control outlier:** astra control ast-03 spent 39 tool calls and 3.4M input tokens
+  (590 s) reading Tiko's generated container code to make a test pass. It passed. The
+  medians above are unaffected; the per-cell totals below are not.
+
+**Tokens** (exact, Codex per-session totals; input includes cached, output includes
+reasoning; per-trial rows in `results/openai-tokens.csv`):
+
+| Model | Cell | Input | of which cached | Output | of which reasoning |
+|---|---|---|---|---|---|
+| gpt-6-astra | 0.8.0 (10) | 4.17M | 3.75M | 58K | 3.0K |
+| gpt-6-astra | 0.6.0 control (5) | 4.98M | 4.72M | 36K | 2.7K |
+| gpt-6.1-sol | 0.8.0 (10) | 4.73M | 4.24M | 78K | 9.3K |
+| gpt-6.1-sol | 0.6.0 control (5) | 2.84M | 2.60M | 40K | 3.9K |
+| gpt-6-luna | 0.8.0 (10) | 4.30M | 3.72M | 53K | 7.6K |
+| gpt-6-luna | 0.6.0 control (5) | 2.68M | 2.40M | 28K | 3.1K |
+| **All 45 trials** | | **23.7M** | **21.4M (90%)** | **294K** | **30K** |
+
+On the plan, the 45 trials used 33% of the weekly limit and about 11% of a 5-hour window
+per astra trial, 2.5% per Sol trial and under 1% per Luna trial.
+
+**Run notes.**
+1. **Concurrency.** astra 0.8.0 trials 06–10 ran at the same time as the Sol control
+   (2026-12-02 23:27–23:32 UTC), ten sessions instead of five. An earlier instance of the
+   pacing script that hadn't fully stopped started them. All ten completed normally, with
+   no limit hits. Their generation times were measured under more host load than the
+   other batches.
+2. **Builds and grading never overlapped.** All 45 were graded after the last build,
+   each from a fresh copy, with a fresh broker per trial.
+3. **The Codex desktop app was closed throughout.**
 
 ## Stage 2 — loop until complies (2026-07-02/03, cost corrected 2026-07-03)
 
